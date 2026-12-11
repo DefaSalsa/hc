@@ -20,11 +20,24 @@ jobs:
           gradle-version: "8.10.2"
 
       - name: Ambil Stockfish (Android ARM64)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p sf app/src/main/jniLibs/arm64-v8a
-          curl -L -o sf/sf.tar https://github.com/official-stockfish/Stockfish/releases/latest/download/stockfish-android-armv8.tar
-          tar -xf sf/sf.tar -C sf
-          BIN=$(find sf -type f -name 'stockfish-android-armv8*' ! -name '*.tar' | head -n1)
+          URL=$(gh api repos/official-stockfish/Stockfish/releases/latest \
+            --jq '[.assets[] | select(.name | test("android.*armv8"))][0].browser_download_url')
+          echo "Unduh: $URL"
+          curl -fL -o "sf/$(basename "$URL")" "$URL"
+          cd sf
+          for f in *; do
+            case "$f" in
+              *.tar) tar -xf "$f" ;;
+              *.zip) unzip -q "$f" ;;
+            esac
+          done
+          cd ..
+          BIN=$(find sf -type f -name 'stockfish*' ! -name '*.tar' ! -name '*.zip' ! -name '*.md' ! -name '*.txt' -size +500k | head -n1)
+          test -n "$BIN" || { echo "Binary Stockfish tidak ditemukan"; ls -R sf; exit 1; }
           echo "Binary: $BIN"
           cp "$BIN" app/src/main/jniLibs/arm64-v8a/libstockfish.so
 
