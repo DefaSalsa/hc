@@ -19,41 +19,19 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      - name: Ambil Stockfish (Android ARM64)
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Build Stockfish untuk Android ARM64 (dari source, pakai NDK)
         run: |
-          mkdir -p sf app/src/main/jniLibs/arm64-v8a
-          # Cari di beberapa rilis terakhir (rilis terbaru kadang tanpa build Android)
-          URL=$(gh api "repos/official-stockfish/Stockfish/releases?per_page=15" \
-            --jq '[.[].assets[] | select(.name | test("android.*(armv8|arm64)"; "i"))
-                   | select(.name | test("dotprod|neon|armv7"; "i") | not)][0].browser_download_url // empty')
-          if [ -z "$URL" ]; then
-            URL=$(gh api "repos/official-stockfish/Stockfish/releases?per_page=15" \
-              --jq '[.[].assets[] | select(.name | test("android.*(armv8|arm64)"; "i"))][0].browser_download_url // empty')
-          fi
-          if [ -z "$URL" ]; then
-            echo "Tidak ada file Android. Daftar file rilis:"
-            gh api "repos/official-stockfish/Stockfish/releases?per_page=3" --jq '.[] | .tag_name, (.assets[].name)'
-            exit 1
-          fi
-          echo "Unduh: $URL"
-          curl -fL -o "sf/$(basename "$URL")" "$URL"
-          cd sf
-          for f in *; do
-            case "$f" in
-              *.tar) tar -xf "$f" ;;
-              *.zip) unzip -q "$f" ;;
-            esac
-          done
-          cd ..
-          BIN=$(find sf -type f -name 'stockfish*' ! -name '*.tar' ! -name '*.zip' ! -name '*.md' ! -name '*.txt' -size +500k | head -n1)
-          test -n "$BIN" || { echo "Binary Stockfish tidak ditemukan"; ls -R sf; exit 1; }
-          echo "Binary: $BIN"
-          file "$BIN"
-          cp "$BIN" app/src/main/jniLibs/arm64-v8a/libstockfish.so
+          git clone --depth 1 --branch sf_17.1 https://github.com/official-stockfish/Stockfish.git sf
+          export PATH="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          cd sf/src
+          make -j"$(nproc)" build ARCH=armv8 COMP=ndk
+          llvm-strip stockfish
+          file stockfish
+          cd ../..
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp sf/src/stockfish app/src/main/jniLibs/arm64-v8a/libstockfish.so
 
-      - name: Build
+      - name: Build APK
         run: gradle assembleDebug
 
       - uses: actions/upload-artifact@v4
