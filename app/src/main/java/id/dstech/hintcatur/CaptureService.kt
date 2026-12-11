@@ -234,8 +234,10 @@ class CaptureService : Service() {
         ui.postDelayed({ if (hintView === v) { runCatching { wm.removeView(v) }; hintView = null } }, 6000)
     }
 
-    private fun say(msg: String) = ui.post {
-        if (::info.isInitialized) info.text = msg else Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        private fun say(msg: String) {
+        ui.post {
+            if (::info.isInitialized) info.text = msg else Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun loadPrefs() {
