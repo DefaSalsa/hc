@@ -24,8 +24,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p sf app/src/main/jniLibs/arm64-v8a
-          URL=$(gh api repos/official-stockfish/Stockfish/releases/latest \
-            --jq '[.assets[] | select(.name | test("android.*armv8"))][0].browser_download_url')
+                    # Cari di beberapa rilis terakhir (rilis terbaru kadang tanpa build Android)
+          URL=$(gh api "repos/official-stockfish/Stockfish/releases?per_page=15" \
+            --jq '[.[].assets[] | select(.name | test("android.*(armv8|arm64)"; "i"))
+                   | select(.name | test("dotprod|neon|armv7"; "i") | not)][0].browser_download_url // empty')
+          if [ -z "$URL" ]; then
+            URL=$(gh api "repos/official-stockfish/Stockfish/releases?per_page=15" \
+              --jq '[.[].assets[] | select(.name | test("android.*(armv8|arm64)"; "i"))][0].browser_download_url // empty')
+          fi
+          if [ -z "$URL" ]; then
+            echo "Tidak ada file Android. Daftar file rilis:"
+            gh api "repos/official-stockfish/Stockfish/releases?per_page=3" --jq '.[] | .tag_name, (.assets[].name)'
+            exit 1
+          fi
           echo "Unduh: $URL"
           curl -fL -o "sf/$(basename "$URL")" "$URL"
           cd sf
