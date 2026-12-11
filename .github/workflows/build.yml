@@ -24,7 +24,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p sf app/src/main/jniLibs/arm64-v8a
-                    # Cari di beberapa rilis terakhir (rilis terbaru kadang tanpa build Android)
+          # Cari di beberapa rilis terakhir (rilis terbaru kadang tanpa build Android)
           URL=$(gh api "repos/official-stockfish/Stockfish/releases?per_page=15" \
             --jq '[.[].assets[] | select(.name | test("android.*(armv8|arm64)"; "i"))
                    | select(.name | test("dotprod|neon|armv7"; "i") | not)][0].browser_download_url // empty')
@@ -50,6 +50,7 @@ jobs:
           BIN=$(find sf -type f -name 'stockfish*' ! -name '*.tar' ! -name '*.zip' ! -name '*.md' ! -name '*.txt' -size +500k | head -n1)
           test -n "$BIN" || { echo "Binary Stockfish tidak ditemukan"; ls -R sf; exit 1; }
           echo "Binary: $BIN"
+          file "$BIN"
           cp "$BIN" app/src/main/jniLibs/arm64-v8a/libstockfish.so
 
       - name: Build
