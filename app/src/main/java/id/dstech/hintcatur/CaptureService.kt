@@ -228,7 +228,6 @@ class CaptureService : Service() {
 
     private fun hint() {
         if (!boardReader.calibrated) return say("Kalibrasi dulu di posisi awal")
-        val eng = engine ?: return say("Engine belum siap")
         say("Menghitung…")
         captureThen { bmp ->
             safe {
@@ -239,7 +238,8 @@ class CaptureService : Service() {
                     say("Papan tidak terbaca jelas. Coba Kalibrasi ulang."); return@safe
                 }
                 val fen = boardReader.toFen(board, whiteToMove = whiteBottom)
-                val (mv, score) = runCatching { eng.best(fen) }.getOrElse { say("Engine error"); return@safe }
+                val eng = engine ?: Engine(this).also { engine = it }
+                val (mv, score) = eng.best(fen)
                 if (mv == "(none)") { say("Tidak ada langkah (skak mat/remis)"); return@safe }
                 ui.post { showHint(mv, score, ca) }
             }
