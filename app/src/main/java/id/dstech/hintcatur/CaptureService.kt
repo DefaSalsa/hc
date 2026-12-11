@@ -112,10 +112,33 @@ class CaptureService : Service() {
         val plane = img.planes[0]
         val pxStride = plane.pixelStride; val rowStride = plane.rowStride
         val w = img.width; val h = img.height
-        val tmp = Bitmap.createBitmap(rowStride / pxStride, h, Bitmap.Config.ARGB_8888)
-        plane.buffer.rewind()
-        tmp.copyPixelsFromBuffer(plane.buffer)
-        Bitmap.createBitmap(tmp, 0, 0, w, h)
+        // Salin baris per baris: buffer bisa lebih pendek dari rowStride*h (baris terakhir tanpa padding)
+        val buf = plane.buffer
+        val px = IntArray(w * h)
+        for (y in 0 until h) {
+            var off = y * rowStride
+            for (x in 0 until w) {
+                val r = buf.get(off).toInt() and 255
+                val g = buf.get(off + 1).toInt() and 255
+                val b = buf.get(off + 2).toInt() and 255
+                px[y * w + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                off += pxStride
+            }
+        }
+        Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    /** Pastikan area papan berada di dalam gambar layar. */
+    private fun clampArea(a: Rect, bmp: Bitmap): Rect? {
+        val l = a.left.coerceIn(0, bmp.width - 1)
+        val t = a.top.coerceIn(0, bmp.height - 1)
+        val side = minOf(a.width(), bmp.width - l, bmp.height - t)
+        return if (side < 64) null else Rect(l, t, l + side, t + side)
+    }
+
+    /** Jalankan di thread kerja; error ditampilkan di panel, bukan membuat aplikasi berhenti. */
+    private fun safe(block: () -> Unit) = worker.execute {
+        try { block() } catch (e: Throwable) { say("Error: ${e.javaClass.simpleName}: ${e.message}") }
     }
 
     /** Sembunyikan overlay, tunggu frame baru, lalu ambil gambar layar. */
@@ -145,7 +168,6 @@ class CaptureService : Service() {
         }
         panel.addView(handle)
         panel.addView(btn("Hint") { hint() })
-        panel.addView(btn("Area") { selectArea() })
         panel.addView(btn("Kalibrasi") { calibrate() })
         panel.addView(btn(if (whiteBottom) "Saya: Putih" else "Saya: Hitam") { b ->
             whiteBottom = !whiteBottom; savePrefs()
@@ -165,7 +187,7 @@ class CaptureService : Service() {
             true
         }
         wm.addView(panel, lp)
-        say(if (area == null) "Tekan Area dulu" else if (!boardReader.calibrated) "Tekan Kalibrasi saat posisi awal" else "Siap")
+        say(if (!boardReader.calibrated) "Buka posisi awal, tekan Kalibrasi" else "Siap")
     }
 
     private fun overlayParams(w: Int, h: Int, flags: Int) = WindowManager.LayoutParams(
@@ -186,32 +208,40 @@ class CaptureService : Service() {
             .apply { gravity = Gravity.TOP or Gravity.START })
     }
 
+    /** Cari papan otomatis di screenshot. */
+    private fun locate(bmp: Bitmap): Rect? {
+        val found = BoardFinder.find(bmp) ?: return null
+        area = found; savePrefs()
+        return clampArea(found, bmp)
+    }
+
     private fun calibrate() {
-        val a = area ?: return say("Tekan Area dulu")
+        say("Mencari papan…")
         captureThen { bmp ->
-            worker.execute {
-                boardReader.calibrate(bmp, a, whiteBottom)
+            safe {
+                val ca = locate(bmp) ?: return@safe say("Papan catur tidak ditemukan di layar")
+                boardReader.calibrate(bmp, ca, whiteBottom)
                 say("Kalibrasi selesai ✓")
             }
         }
     }
 
     private fun hint() {
-        val a = area ?: return say("Tekan Area dulu")
         if (!boardReader.calibrated) return say("Kalibrasi dulu di posisi awal")
         val eng = engine ?: return say("Engine belum siap")
         say("Menghitung…")
         captureThen { bmp ->
-            worker.execute {
-                val board = boardReader.read(bmp, a, whiteBottom)
+            safe {
+                val ca = locate(bmp) ?: return@safe say("Papan catur tidak ditemukan di layar")
+                val board = boardReader.read(bmp, ca, whiteBottom)
                 val flat = board.joinToString("") { String(it) }
                 if (flat.count { it == 'K' } != 1 || flat.count { it == 'k' } != 1) {
-                    say("Papan tidak terbaca jelas. Cek Area / Kalibrasi ulang."); return@execute
+                    say("Papan tidak terbaca jelas. Coba Kalibrasi ulang."); return@safe
                 }
                 val fen = boardReader.toFen(board, whiteToMove = whiteBottom)
-                val (mv, score) = runCatching { eng.best(fen) }.getOrElse { say("Engine error"); return@execute }
-                if (mv == "(none)") { say("Tidak ada langkah (skak mat/remis)"); return@execute }
-                ui.post { showHint(mv, score, a) }
+                val (mv, score) = runCatching { eng.best(fen) }.getOrElse { say("Engine error"); return@safe }
+                if (mv == "(none)") { say("Tidak ada langkah (skak mat/remis)"); return@safe }
+                ui.post { showHint(mv, score, ca) }
             }
         }
     }
@@ -234,7 +264,7 @@ class CaptureService : Service() {
         ui.postDelayed({ if (hintView === v) { runCatching { wm.removeView(v) }; hintView = null } }, 6000)
     }
 
-        private fun say(msg: String) {
+    private fun say(msg: String) {
         ui.post {
             if (::info.isInitialized) info.text = msg else Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
