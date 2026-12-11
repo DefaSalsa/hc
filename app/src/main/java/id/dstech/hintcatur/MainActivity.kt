@@ -37,10 +37,10 @@ class MainActivity : Activity() {
                 Cara pakai:
                 1. Tekan "Mulai", izinkan tampil di atas aplikasi lain dan perekaman layar.
                 2. Buka aplikasi catur (puzzle / lawan bot / analisis).
-                3. Tombol "Area": seret jari dari sudut kiri-atas ke kanan-bawah papan.
-                4. Saat posisi awal tampil, tekan "Kalibrasi" (sekali saja per tema papan).
-                5. Atur "Putih/Hitam" sesuai sisi Anda di bawah layar.
-                6. Tekan "Hint" saat giliran Anda.
+                3. Saat posisi awal tampil, tekan "Kalibrasi" (sekali saja per tema papan).
+                   Papan dicari otomatis.
+                4. Atur "Putih/Hitam" sesuai sisi Anda di bawah layar.
+                5. Tekan "Hint" saat giliran Anda.
             """.trimIndent()
         })
         layout.addView(Button(this).apply {
